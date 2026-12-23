@@ -27,29 +27,29 @@
 ## ✨ Suite of Tools
 
 ### ⚡ Optimize PDF
-- **Smart Optimization Engine**: Automatically selects the optimal compression path based on document structure.
-- **Vector Stream Deflation**: Lossless object stream compression preserving crisp vector text, fonts, and hyperlinks.
-- **Scanned Document Rasterization**: Image downsampling with customizable DPI and JPEG quality controls.
-- **12M Pixel Safety Cap**: Prevents browser out-of-memory errors on massive image-heavy pages.
+- **Picture shrinking**: Re-saves pictures at the resolution they are shown at. Text, fonts, and links are not touched.
+- **Three levels or custom**: Light, Balanced, Smallest, or your own resolution and quality.
 - **Smart Size Guard**: Detects already-optimized files (**`ALREADY OPTIMIZED`**) and protects against size bloat.
 
 ### 🌙 Dark Mode PDF
-- Inverts document backgrounds and text colors for comfortable, eye-safe reading in low-light environments.
+- Recolours the PDF itself, so text stays sharp, searchable, and selectable.
+- Six themes, with a preview that is the real result.
+- Photos keep their natural colours, coloured text keeps its hue, and scans go dark.
 
 ### 🥞 Merge PDFs
 - Combines multiple PDF files into a single structured document with customizable page ordering.
 
 ### ✂️ Split PDF
-- Splits large PDFs into separate, individual page files or standalone chunks.
+- Takes out a range of pages, or cuts the PDF into separate files in one zip.
 
 ### 🔄 Rotate PDF
-- Adjusts page orientation (90°, 180°, 270°) for individual pages or entire documents.
+- Turns every page by 90°, 180°, or 270°.
 
 ### 📤 Extract Pages
 - Pulls selected page numbers or ranges out into a new standalone PDF document.
 
 ### 🖼️ Images to PDF
-- Converts PNG, JPG, JPEG, and WebP images into a single cohesive PDF document.
+- Turns PNG, JPG, and WebP images into one PDF, with phone photos the right way up.
 
 ### 🛡️ Cleanse Metadata
 - Sanitizes document properties — stripping EXIF tags, author details, title metadata, creation dates, and producer signatures.
@@ -67,7 +67,7 @@
 ## 🛠️ Development & Usage
 
 ### Prerequisites
-- **Node.js**: v18 or higher
+- **Node.js**: v22 or higher
 - **npm**: v9 or higher
 
 ### Getting Started
