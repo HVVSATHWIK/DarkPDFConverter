@@ -1,12 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { DarkModeOptions, DarkModeRenderMode, ThemeName } from '@/hooks/useDarkMode';
+import { parsePageRange } from '@/lib/pdf/pageRange';
 import { CheckCircleIcon, InformationCircleIcon } from '@heroicons/react/24/solid';
 
 interface DarkModeControlsProps {
   onSettingsChange: (options: DarkModeOptions) => void;
   currentOptions: DarkModeOptions;
   embedded?: boolean;
+  totalPages?: number | null;
 }
 
 const themes: ThemeName[] = ['dark', 'darker', 'darkest', 'sepia', 'midnight', 'slate'];
@@ -32,26 +34,27 @@ const themeDescriptions: Record<ThemeName, string> = {
 const modes: { value: DarkModeRenderMode; label: string; hint: string }[] = [
   {
     value: 'text-focused',
-    label: 'Text Focused',
-    hint: 'Best for text documents & contracts. High clarity.'
+    label: 'Smart (recommended)',
+    hint: 'Text, scans and charts go dark. Photos keep their colours.'
   },
   {
     value: 'image-preserve',
-    label: 'Image Preserve',
-    hint: 'Preserves colors in photos & diagrams.'
+    label: 'Keep every image',
+    hint: 'Leaves all pictures alone, even full-page ones.'
   },
   {
     value: 'invert',
-    label: 'High Contrast Invert',
-    hint: 'Maximum darkness invert. Fast.'
+    label: 'Darken everything',
+    hint: 'Photos are flipped too, like a film negative.'
   },
 ];
 
-const DarkModeControls: React.FC<DarkModeControlsProps> = ({ onSettingsChange, currentOptions, embedded = false }) => {
+const DarkModeControls: React.FC<DarkModeControlsProps> = ({ onSettingsChange, currentOptions, embedded = false, totalPages = null }) => {
   const [selectedTheme, setSelectedTheme] = useState<ThemeName>(currentOptions.theme || 'dark');
   const [selectedMode, setSelectedMode] = useState<DarkModeRenderMode>(currentOptions.mode || 'text-focused');
   const [showTip, setShowTip] = useState(false);
   const didEmitDefaultsRef = useRef(false);
+  const rangeError = currentOptions.pageRange?.trim() ? parsePageRange(currentOptions.pageRange, totalPages).error : null;
 
   // Keep local state in sync with parent updates (e.g., tool switching resets).
   useEffect(() => {
@@ -120,7 +123,7 @@ const DarkModeControls: React.FC<DarkModeControlsProps> = ({ onSettingsChange, c
                 >
                   <p className="font-semibold text-white">Live Real-time Preview</p>
                   <p>
-                    Changes auto-apply to the preview canvas immediately. Click &quot;Apply Dark Mode &amp; Generate PDF&quot; to build the downloadable file.
+                    The preview is the real result. What you see is what you download.
                   </p>
                 </motion.div>
               )}
@@ -216,6 +219,34 @@ const DarkModeControls: React.FC<DarkModeControlsProps> = ({ onSettingsChange, c
           <p className="text-[10px] text-slate-400 pt-0.5">
             {themeDescriptions[selectedTheme]}
           </p>
+        </div>
+
+        {/* 3. Photo brightness */}
+        <div className="space-y-1.5 pt-2 border-t border-slate-800/60">
+          <label htmlFor="darkmode-image-dimming" className="flex justify-between text-[11px] font-semibold text-slate-300">
+            <span>Darken photos</span>
+            <span className="text-cyan-400">{Math.round((currentOptions.imageDimming ?? 0) * 100)}%</span>
+          </label>
+          <input
+            id="darkmode-image-dimming" type="range" min="0" max="0.5" step="0.05"
+            value={currentOptions.imageDimming ?? 0} disabled={selectedMode === 'invert'}
+            onChange={(e) => onSettingsChange({ ...currentOptions, theme: selectedTheme, mode: selectedMode, imageDimming: Number(e.target.value) })}
+            className="w-full accent-cyan-400 disabled:opacity-40"
+          />
+        </div>
+
+        {/* 4. Pages */}
+        <div className="space-y-1 pt-2 border-t border-slate-800/60">
+          <label htmlFor="darkmode-page-range" className="block text-[11px] font-semibold text-slate-300">
+            Pages
+          </label>
+          <input
+            id="darkmode-page-range" type="text" autoComplete="off" value={currentOptions.pageRange ?? ''}
+            onChange={(e) => onSettingsChange({ ...currentOptions, theme: selectedTheme, mode: selectedMode, pageRange: e.target.value })}
+            placeholder="All pages, or for example 1-5, 8"
+            className="w-full px-2.5 py-1.5 text-xs bg-slate-950/80 border border-slate-800 rounded-lg text-slate-200 placeholder-slate-500 focus:outline-none focus:border-cyan-500/70"
+          />
+          {rangeError && <p role="alert" className="text-[11px] text-rose-300">{rangeError}</p>}
         </div>
       </div>
     </div>
