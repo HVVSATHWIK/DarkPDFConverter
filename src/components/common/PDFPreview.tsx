@@ -13,22 +13,13 @@ import {
 } from '@heroicons/react/24/outline';
 
 import '../../config/pdfWorker';
-import { buildCssFilter, DarkModeRenderMode, ThemeName, THEME_PAGE_COLORS } from '../../hooks/useDarkMode';
 
 interface PDFPreviewProps {
   file: string | File | Blob | { data: Uint8Array } | null;
-  isDarkMode?: boolean;
-  theme?: string;
-  mode?: DarkModeRenderMode;
-  filter?: string;
 }
 
 export default function PDFPreview({
   file,
-  isDarkMode = false,
-  theme = 'dark',
-  mode = 'text-focused',
-  filter,
 }: PDFPreviewProps) {
   // Check if file is an image
   const isImageFile = useMemo(() => {
@@ -80,13 +71,6 @@ export default function PDFPreview({
     return { data: new Uint8Array(bufferState.buffer as ArrayBufferLike).slice(0) };
   }, [bufferState, isImageFile]);
 
-  // Compute CSS filter for preview canvas (mode-aware)
-  const previewFilter = useMemo(() => {
-    if (filter) return filter;
-    if (!isDarkMode) return 'none';
-    return buildCssFilter((theme as ThemeName) || 'dark', 1.0, 1.0, mode || 'text-focused');
-  }, [filter, isDarkMode, mode, theme]);
-
   // Pre-load document metadata (dimensions and page count)
   useEffect(() => {
     if (isImageFile || bufferState.status !== 'ready') return;
@@ -101,7 +85,8 @@ export default function PDFPreview({
 
         if (!isMounted) return;
         setNumPages(pdfDoc.numPages);
-        setCurrentPage(1);
+        // Stay on the same page when only the look has changed.
+        setCurrentPage((p) => Math.min(p, pdfDoc.numPages));
 
         const sizes: { height: number; width: number }[] = [];
         for (let i = 1; i <= pdfDoc.numPages; i++) {
@@ -111,6 +96,10 @@ export default function PDFPreview({
         }
         if (isMounted) {
           setPageSizes(sizes);
+          const room = containerRef.current?.clientWidth ?? 0;
+          const widest = Math.max(...sizes.map((s) => s.width));
+          // Start with the whole width in view, which matters most on phones.
+          if (room > 0 && widest > room - 40) setScale((s) => Math.min(s, Math.max(0.2, +((room - 40) / widest).toFixed(2))));
         }
       } catch (err) {
         console.error('Metadata Load Failed in PDFPreview:', err);
@@ -253,12 +242,12 @@ export default function PDFPreview({
           <DocumentIcon className="w-6 h-6 text-cyan-400" />
         </div>
         <p className="text-sm font-semibold text-slate-200">
-          {isBufferError ? 'Error loading PDF buffer.' : 'Image File Loaded'}
+          {isBufferError ? 'Error loading PDF buffer.' : 'No preview for this file'}
         </p>
         <p className="text-xs text-slate-400 max-w-xs leading-relaxed">
           {isBufferError
             ? 'Unable to load PDF buffer.'
-            : 'Click "Convert to PDF" to build and view the compiled PDF document.'}
+            : 'It may be password-protected or damaged. PDFs with a password have to be unlocked first.'}
         </p>
       </div>
     );
@@ -417,21 +406,12 @@ export default function PDFPreview({
         >
           {viewMode === 'single' ? (
             <div className="relative shadow-2xl shadow-black/90 rounded-xl overflow-hidden border border-white/15">
-              {/* Inverted PDF page with mode-aware filter and native pageColors */}
-              <div style={{ filter: previewFilter }}>
+              <div>
                 <Page
                   pageNumber={currentPage}
                   scale={scale}
                   renderTextLayer={false}
                   renderAnnotationLayer={false}
-                  pageColors={
-                    isDarkMode
-                      ? {
-                          background: THEME_PAGE_COLORS[(theme as ThemeName) || 'dark'].background,
-                          foreground: THEME_PAGE_COLORS[(theme as ThemeName) || 'dark'].foreground,
-                        }
-                      : undefined
-                  }
                   devicePixelRatio={typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 2) : 1}
                   loading={
                     <div className="w-[450px] h-[600px] bg-slate-900/60 animate-pulse flex items-center justify-center text-slate-500 rounded-lg">
@@ -451,21 +431,12 @@ export default function PDFPreview({
                 <div className="absolute top-2 left-2 z-10 bg-black/75 backdrop-blur-md px-2 py-0.5 rounded text-[10px] font-mono text-slate-400 border border-white/10">
                   Page {index + 1}
                 </div>
-                {/* Inverted PDF page with mode-aware filter and native pageColors */}
-                <div style={{ filter: previewFilter }}>
+                <div>
                   <Page
                     pageNumber={index + 1}
                     scale={scale}
                     renderTextLayer={false}
                     renderAnnotationLayer={false}
-                    pageColors={
-                      isDarkMode
-                        ? {
-                            background: THEME_PAGE_COLORS[(theme as ThemeName) || 'dark'].background,
-                            foreground: THEME_PAGE_COLORS[(theme as ThemeName) || 'dark'].foreground,
-                          }
-                        : undefined
-                    }
                     devicePixelRatio={typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 2) : 1}
                     loading={
                       <div className="w-[450px] h-[600px] bg-slate-900/60 animate-pulse flex items-center justify-center text-slate-500 rounded-lg">

@@ -384,8 +384,8 @@ export const ReportBugModal: React.FC = () => {
                     <motion.path
                       strokeLinecap="round"
                       strokeLinejoin="round"
-                      initial={{ pathLength: 0 }}
-                      animate={{ pathLength: 1 }}
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
                       transition={{ duration: 0.4, delay: 0.15, ease: 'easeOut' }}
                       d="M5 13l4 4L19 7"
                     />
