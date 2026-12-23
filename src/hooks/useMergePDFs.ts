@@ -45,7 +45,8 @@ export function useMergePDFs() {
 
     } catch (error) {
       console.error(`Error merging files via WASM:`, error);
-      throw new Error(`Failed to merge files. High-Performance engine reported error.`);
+      const reason = error instanceof Error ? error.message : '';
+      throw new Error(/password|damaged/.test(reason) ? `One of the files could not be merged. ${reason}` : 'Failed to merge files.');
     }
   };
 

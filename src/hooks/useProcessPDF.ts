@@ -2,6 +2,7 @@ import { useScrubMetadata } from './useScrubMetadata';
 import { useImagesToPdf, ImageToPdfOptions } from './useImagesToPdf';
 import { useState, useCallback } from 'react';
 import { PDFDocument } from 'pdf-lib';
+import { openPdf } from '@/lib/pdf/objects';
 import { useDarkMode, DarkModeOptions } from './useDarkMode';
 import { useMergePDFs } from './useMergePDFs';
 import { useSplitPDF, SplitOptions } from './useSplitPDF';
@@ -16,6 +17,9 @@ export interface ProcessResult {
   processedPdf?: Uint8Array;
   isMerged?: boolean;
   isSplit?: boolean;
+  /** Set when the result is several files packed together. */
+  zip?: Uint8Array;
+  fileCount?: number;
   originalSize?: number;
   processedSize?: number;
 }
@@ -34,7 +38,7 @@ export function useProcessPDF() {
   const [isProcessing, setIsProcessing] = useState(false);
   const { applyDarkMode } = useDarkMode();
   const { mergePdfs } = useMergePDFs();
-  const { splitPdf } = useSplitPDF();
+  const { splitPdf, splitIntoFiles } = useSplitPDF();
   const { rotatePdf } = useRotatePDF();
   const { compressPdf } = useCompressPDF();
   const { extractPages } = useExtractPages();
@@ -93,6 +97,14 @@ export function useProcessPDF() {
         if (Array.isArray(filesOrFile) || !filesOrFile) throw new Error('A single file must be provided for splitting.');
         if (!options.splitPdfOptions) throw new Error('Split PDF options not provided.');
 
+        if (options.splitPdfOptions.mode === 'files') {
+          const { zip, count } = await splitIntoFiles(filesOrFile, options.splitPdfOptions.every ?? 1, (perc, message) => {
+            onProgress(perc * 0.98, message);
+          });
+          onProgress(1, 'Split complete!');
+          return { pageCount: count, title: `${filesOrFile.name} (${count} files)`, isSplit: true, zip, fileCount: count };
+        }
+
         const splitPdfBytes = await splitPdf(filesOrFile as File, options.splitPdfOptions, (perc, message) => {
           onProgress(perc * 0.95, message);
         });
@@ -119,8 +131,8 @@ export function useProcessPDF() {
         if (options.activeToolName === 'Dark Mode' || options.activeToolName === 'Dark Mode PDF') {
           titlePrefix = 'Dark Mode';
           const arrayBuffer = await file.arrayBuffer();
-          let pdfDoc = await PDFDocument.load(arrayBuffer);
-          onProgress(0.05, 'Preparing document canvas...');
+          let pdfDoc = await openPdf(arrayBuffer);
+          onProgress(0.05, 'Preparing pages...');
           pdfDoc = await applyDarkMode(
             pdfDoc,
             options.darkModeOptions || {},
@@ -173,7 +185,7 @@ export function useProcessPDF() {
     } finally {
       setIsProcessing(false);
     }
-  }, [applyDarkMode, mergePdfs, splitPdf, rotatePdf, compressPdf, extractPages, scrubMetadata, convertImagesToPdf]);
+  }, [applyDarkMode, mergePdfs, splitPdf, rotatePdf, compressPdf, extractPages, scrubMetadata, convertImagesToPdf, splitIntoFiles]);
 
   return { processDocument, isProcessing };
 }

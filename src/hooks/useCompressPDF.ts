@@ -1,11 +1,9 @@
 import { useRef, useEffect, useCallback } from 'react';
 
 export type CompressionLevel = 'recommended' | 'extreme' | 'low' | 'custom';
-export type CompressionEngine = 'vector' | 'raster';
 
 export interface CompressOptions {
   level?: CompressionLevel;
-  engine?: CompressionEngine;
   jpegQuality?: number;
   maxDpi?: number;
   stripMetadata?: boolean;

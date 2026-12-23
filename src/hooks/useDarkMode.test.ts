@@ -1,142 +1,55 @@
 /// <reference types="vitest/globals" />
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { PDFDocument } from 'pdf-lib';
-import { useDarkMode } from './useDarkMode';
+import { PDFDocument, StandardFonts, rgb, decodePDFRawStream, PDFRawStream, degrees } from 'pdf-lib';
+import { applyDarkMode } from './useDarkMode';
 
-// Mock pdf-lib
-vi.mock('pdf-lib', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('pdf-lib')>();
-  return {
-    ...actual,
-    rgb: actual.rgb,
-    PDFOperator: actual.PDFOperator,
-    PDFOperatorNames: actual.PDFOperatorNames,
-    PDFDocument: {
-      create: vi.fn().mockResolvedValue({
-        addPage: vi.fn().mockReturnValue({
-          drawRectangle: vi.fn(),
-          drawText: vi.fn(),
-          getSize: vi.fn().mockReturnValue({ width: 500, height: 700 }),
-          getContentStream: vi.fn().mockReturnValue({ operators: [] }),
-        }),
-        getPages: vi.fn().mockReturnValue([{
-          drawRectangle: vi.fn(),
-          drawText: vi.fn(),
-          getSize: vi.fn().mockReturnValue({ width: 500, height: 700 }),
-          getContentStream: vi.fn().mockReturnValue({ operators: [] }),
-        }]),
-        embedFont: vi.fn().mockResolvedValue('mock-font'),
-        save: vi.fn().mockResolvedValue(new Uint8Array([1, 2, 3])),
-      }),
-      load: vi.fn().mockResolvedValue({
-        addPage: vi.fn().mockReturnValue({
-          drawRectangle: vi.fn(),
-          drawText: vi.fn(),
-          getSize: vi.fn().mockReturnValue({ width: 500, height: 700 }),
-          getContentStream: vi.fn().mockReturnValue({ operators: [] }),
-        }),
-        getPages: vi.fn().mockReturnValue([{
-          drawRectangle: vi.fn(),
-          drawText: vi.fn(),
-          getSize: vi.fn().mockReturnValue({ width: 500, height: 700 }),
-          getContentStream: vi.fn().mockReturnValue({ operators: [] }),
-        }]),
-        embedFont: vi.fn().mockResolvedValue('mock-font'),
-        save: vi.fn().mockResolvedValue(new Uint8Array([1, 2, 3])),
-        getTitle: vi.fn().mockReturnValue('Test PDF'),
-      }),
-    },
-    StandardFonts: {
-        Helvetica: 'Helvetica',
-    },
-  };
-});
-
-global.DOMMatrix = class DOMMatrix {
-  a = 1; b = 0; c = 0; d = 1; e = 0; f = 0;
-} as any;
-
-vi.mock('react-pdf', () => ({
-  pdfjs: {
-    getDocument: vi.fn().mockReturnValue({
-      promise: Promise.resolve({
-        numPages: 1,
-        getPage: vi.fn().mockResolvedValue({
-          getViewport: vi.fn().mockReturnValue({ width: 500, height: 700 }),
-          render: vi.fn().mockReturnValue({ promise: Promise.resolve() }),
-        }),
-      }),
-    }),
-    GlobalWorkerOptions: {}
+async function sample(pages = 3) {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  for (let i = 1; i <= pages; i++) {
+    const p = doc.addPage([300, 400]);
+    p.drawText(`Page ${i}`, { x: 20, y: 350, size: 20, font });
+    p.drawText('Warning', { x: 20, y: 300, size: 14, font, color: rgb(0.8, 0.1, 0.1) });
   }
-}));
+  return PDFDocument.load(await doc.save());
+}
+const contentOf = (doc: PDFDocument, i = 0) =>
+  new TextDecoder('latin1').decode(decodePDFRawStream(doc.getPages()[i].node.Contents() as unknown as PDFRawStream).decode());
 
-
-vi.mock('./useDarkMode', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('./useDarkMode')>();
-  return {
-    ...actual,
-    useDarkMode: () => ({
-      applyDarkMode: async (pdfDoc: PDFDocument) => {
-        await pdfDoc.save();
-        return pdfDoc;
-      }
-    })
-  }
-});
-
-describe('useDarkMode', () => {
-  let mockPdfDoc: PDFDocument;
-  let mockPage: any;
-
-  beforeEach(async () => {
-    mockPage = {
-      drawRectangle: vi.fn(),
-      drawText: vi.fn(),
-      getSize: vi.fn().mockReturnValue({ width: 600, height: 800 }),
-      getContentStream: vi.fn().mockReturnValue({ operators: [] }),
-    };
-    mockPdfDoc = {
-      getPages: vi.fn().mockReturnValue([mockPage]),
-      embedFont: vi.fn().mockResolvedValue('mock-font'),
-      save: vi.fn().mockResolvedValue(new Uint8Array([1, 2, 3])),
-    } as unknown as PDFDocument;
+describe('applyDarkMode', () => {
+  it('keeps the text in the document instead of turning pages into pictures', async () => {
+    const out = await applyDarkMode(await sample());
+    expect(out.getPageCount()).toBe(3);
+    expect(contentOf(out)).toContain('Tj');
+    // Plain instructions only, with no stray compressed bytes.
+    expect([...contentOf(out)].every((c) => c.charCodeAt(0) < 127)).toBe(true);
   });
 
-  it('should draw the dark-mode overlay rectangles for each page', async () => {
-    const { applyDarkMode } = useDarkMode();
-    const result = await applyDarkMode(mockPdfDoc);
-
-    expect(result).toBeDefined();
-    expect(mockPdfDoc.save).toHaveBeenCalled();
+  it('uses the colours of the chosen theme', async () => {
+    const sepia = contentOf(await applyDarkMode(await sample(1), { theme: 'sepia' }));
+    const midnight = contentOf(await applyDarkMode(await sample(1), { theme: 'midnight' }));
+    expect(sepia).toContain('0.1800 0.1200 0.0700 rg');
+    expect(midnight).toContain('0.0500 0.0900 0.1800 rg');
   });
 
-  it('should use default theme if no options provided', async () => {
-    const { applyDarkMode } = useDarkMode();
-    await expect(applyDarkMode(mockPdfDoc)).resolves.toBeDefined();
+  it('keeps red text red after the flip', async () => {
+    // Stored as max + min - c, which the flip turns into the same hue, lighter.
+    expect(contentOf(await applyDarkMode(await sample(1)))).toContain('0.1 0.8 0.8 rg');
   });
 
-  it('should return correct theme CSS colors and blend modes via getThemeCssColors', async () => {
-    const { getThemeCssColors } = await import('./useDarkMode');
+  it('keeps only the pages asked for', async () => {
+    const out = await applyDarkMode(await sample(5), { pageRange: '2, 4-5' });
+    expect(out.getPageCount()).toBe(3);
+  });
 
-    const darkest = getThemeCssColors('darkest');
-    expect(darkest.backgroundColor).toBe('#000000');
-    expect(darkest.textColor).toBe('#ffffff');
-    expect(darkest.blendMode).toBe('multiply');
+  it('refuses a page range that is not in the document', async () => {
+    await expect(applyDarkMode(await sample(3), { pageRange: '20-30' })).rejects.toThrow('This PDF has 3 pages');
+  });
 
-    const sepia = getThemeCssColors('sepia');
-    expect(sepia.backgroundColor).toBe('#2e1f12');
-    expect(sepia.textColor).toBe('#f5e6c7');
-    expect(sepia.blendMode).toBe('screen');
-
-    const midnight = getThemeCssColors('midnight');
-    expect(midnight.backgroundColor).toBe('#0d172e');
-    expect(midnight.textColor).toBe('#dbebff');
-    expect(midnight.blendMode).toBe('multiply');
-
-    const slate = getThemeCssColors('slate');
-    expect(slate.backgroundColor).toBe('#242933');
-    expect(slate.textColor).toBe('#e6ebf2');
-    expect(slate.blendMode).toBe('multiply');
+  it('leaves sideways pages the way they were', async () => {
+    const doc = await sample(1);
+    doc.getPages()[0].setRotation(degrees(90));
+    const out = await applyDarkMode(doc);
+    expect(out.getPages()[0].getRotation().angle).toBe(90);
+    expect(out.getPages()[0].getSize()).toEqual({ width: 300, height: 400 });
   });
 });
