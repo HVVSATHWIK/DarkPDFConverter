@@ -1,5 +1,7 @@
 import init, { mergePdfsDirect, rotatePdf, extractPages } from '../../src-wasm/pkg/pdf_wasm';
 
+import { openPdf, ownInheritedSettings } from '@/lib/pdf/objects';
+
 const ctx = self as unknown as DedicatedWorkerGlobalScope;
 
 type WorkerMessage =
@@ -24,6 +26,12 @@ async function initWasm() {
     await initPromise;
 }
 
+/** The Rust engine moves pages between documents as they are, so settle anything they borrow from a parent first. */
+async function prepare(file: Uint8Array): Promise<Uint8Array> {
+    const doc = await openPdf(file);
+    return ownInheritedSettings(doc) ? doc.save({ useObjectStreams: false }) : file;
+}
+
 self.addEventListener('message', async (e: MessageEvent<WorkerMessage>) => {
     // Security: Do NOT log the entire event data as it contains file buffers.
     const { type, id } = e.data;
@@ -38,11 +46,13 @@ self.addEventListener('message', async (e: MessageEvent<WorkerMessage>) => {
             const { files } = e.data;
             // No filename logging. Just count.
             // console.debug(`[SecureWorker] Merging ${files.length} pdfs.`);
-            result = mergePdfsDirect(files);
+            const ready: Uint8Array[] = [];
+            for (const f of files) ready.push(await prepare(f));
+            result = mergePdfsDirect(ready);
         }
         else if (type === 'ROTATE') {
             const { file, degrees } = e.data;
-            result = rotatePdf(file, degrees);
+            result = rotatePdf(await prepare(file), degrees);
         }
         else if (type === 'EXTRACT') {
             const { file, pages } = e.data;
@@ -55,7 +65,7 @@ self.addEventListener('message', async (e: MessageEvent<WorkerMessage>) => {
             // Convert numbers to Uint32Array implicitly or explicitly? 
             // Wasm bindgen expects Vec<u32> for casting.
             const pagesU32 = new Uint32Array(pages);
-            result = extractPages(file, pagesU32);
+            result = extractPages(await prepare(file), pagesU32);
         }
 
         const duration = performance.now() - startTime;
@@ -73,7 +83,7 @@ self.addEventListener('message', async (e: MessageEvent<WorkerMessage>) => {
     } catch (err: unknown) {
         // Redact error message if it might contain path info (unlikely in WASM but safe practice)
         // Just return the generic error logic or message.
-        const errorMessage = err instanceof Error ? err.message : "Unknown WASM Error";
+        const errorMessage = err instanceof Error ? err.message : String(err || "Unknown WASM Error");
         ctx.postMessage({ type: 'ERROR', id, error: errorMessage });
     }
 });

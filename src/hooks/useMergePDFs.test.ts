@@ -75,6 +75,6 @@ describe('useMergePDFs', () => {
 
     await expect(result.current.mergePdfs([file1], mockOnProgress))
       .rejects
-      .toThrow('Failed to merge files. High-Performance engine reported error.');
+      .toThrow('Failed to merge files.');
   });
 });

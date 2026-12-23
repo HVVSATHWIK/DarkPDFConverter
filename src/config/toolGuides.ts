@@ -58,7 +58,7 @@ export const TOOL_GUIDES: Record<string, ToolGuideData> = {
       'dark mode pdf, invert pdf colors, pdf dark theme, night reading pdf, oled black pdf, sepia pdf, free pdf reader dark mode, client side pdf inverter',
     guideTitle: 'How to Invert PDF to Dark Mode - Complete Guide | LitasDark',
     guideMetaDescription:
-      'Learn how to convert bright white PDFs into dark mode, OLED black, and sepia themes. Step-by-step guide with contrast tips and technical canvas specs.',
+      'Learn how to convert bright white PDFs into dark, OLED black, and sepia themes, with text that stays sharp and searchable.',
     guideMetaKeywords:
       'how to dark mode pdf, guide invert pdf colors, pdf reading contrast guide, night mode pdf tutorial, oled dark pdf instructions, pdf eye strain relief',
     h1: 'Dark Mode PDF Converter',
@@ -69,7 +69,7 @@ export const TOOL_GUIDES: Record<string, ToolGuideData> = {
     metaKeywords:
       'dark mode pdf converter, invert pdf colors, pdf dark theme, night reading pdf, black background pdf, oled dark pdf, sepia pdf',
     howItWorksOverview:
-      'The Dark Mode PDF Converter renders each page of your document onto an offscreen canvas at high resolution (2.0x scale) using PDF.js. It applies a precise luminance color transformation matrix directly to the pixel buffer, inverting bright white canvas backgrounds into deep dark tones while adjusting text and vector path luminance for maximum reading comfort. You can choose from six dedicated reading themes: Dark Slate, Darker, OLED Pure Black, Sepia Warm, Midnight, and Slate. The resulting dark canvas frames are re-encoded and assembled into a new, standalone PDF document for download. Your original file on disk remains completely untouched.',
+      'The Dark Mode PDF Converter edits the document itself instead of taking pictures of its pages. It adds see-through layers that flip light and dark and tint the result to your theme, so text stays sharp, searchable and selectable. Coloured text and charts keep their colours, photos are left looking natural, and scanned pages go dark. Everything runs in your browser.',
     steps: [
       {
         stepNumber: 1,
@@ -104,7 +104,7 @@ export const TOOL_GUIDES: Record<string, ToolGuideData> = {
       {
         title: 'Zero Server Transmission',
         description:
-          'Page rendering and color transformations execute locally in browser Canvas buffers without sending document bytes across the network.',
+          'Page colours are changed in your browser memory, without sending any part of the document across the network.',
       },
       {
         title: 'Preserves Original Files',
@@ -113,13 +113,13 @@ export const TOOL_GUIDES: Record<string, ToolGuideData> = {
       },
     ],
     technicalDetails: {
-      engine: 'Client-side PDF.js canvas rendering pipeline with high-resolution luminance inversion transformation matrices',
+      engine: 'Client-side recolouring with PDF blend layers, using pdf-lib. Text is never turned into images',
       memoryLifecycle: 'Document byte streams reside strictly in volatile browser RAM and are purged when the tab is closed or reset',
       supportedFormats: ['Standard PDF documents (.pdf)', 'Text-based vector PDFs', 'Scanned image PDFs'],
       outputFormat: 'Standalone Dark-Themed PDF (.pdf)',
       limitations: [
-        'Embedded photos and raster diagrams undergo pixel-level color filtering along with the rest of the page canvas.',
-        'Because pages are rendered to canvas during inversion, interactive text layers in the output PDF become high-resolution dark raster pages.',
+        'Highlights and sticky notes sit above the page, so they keep their original bright colours.',
+        'Form boxes are turned into plain text so they stay readable on a dark page, which means they can no longer be filled in.',
         'Extremely long documents (100+ pages) may take several seconds to process depending on device CPU speed.',
       ],
     },
@@ -148,7 +148,7 @@ export const TOOL_GUIDES: Record<string, ToolGuideData> = {
       },
       {
         q: 'Are my document contents uploaded to any cloud server?',
-        a: 'No. All rendering and pixel inversion calculations execute entirely in your browser using client-side JavaScript and Canvas APIs. Zero bytes of document data are transmitted over the internet.',
+        a: 'No. The whole conversion runs in your browser with client-side JavaScript. Zero bytes of document data are transmitted over the internet.',
       },
       {
         q: 'What visual reading themes are available?',
@@ -156,7 +156,7 @@ export const TOOL_GUIDES: Record<string, ToolGuideData> = {
       },
       {
         q: 'What happens to embedded photos and color diagrams in dark mode?',
-        a: 'The color matrix inverts luminance across the entire page canvas, ensuring text and background contrast are swapped while maintaining readable contrast for embedded diagrams.',
+        a: 'In Smart mode, photos keep their natural colours while charts, screenshots and scanned pages go dark with the rest. You can also keep every image as it is, darken everything, or dim the photos.',
       },
     ],
     relatedToolSlugs: ['rotate-pdf', 'compress-pdf', 'images-to-pdf', 'cleanse-metadata'],
@@ -497,23 +497,23 @@ export const TOOL_GUIDES: Record<string, ToolGuideData> = {
     title: 'Compress PDF Online - Reduce PDF File Size Free | LitasDark',
     workspaceTitle: 'Compress PDF Online - Reduce PDF File Size Free | LitasDark',
     workspaceMetaDescription:
-      'Compress and optimize PDF file sizes directly in browser memory. Strip redundant objects and deflate streams with zero quality loss and no cloud uploads.',
+      'Make PDFs smaller in your browser. Pictures are re-saved at a sensible resolution, while text and drawings stay exactly as they are.',
     workspaceMetaKeywords:
       'compress pdf online, reduce pdf file size, shrink pdf free, pdf optimizer in browser, lossy and lossless pdf compression, private pdf compressor',
     guideTitle: 'How to Compress PDF Documents - Optimization Guide | LitasDark',
     guideMetaDescription:
-      'Explore PDF optimization strategies: Flate stream deflation, image downsampling, and object deduplication. Shrink file sizes while preserving text quality.',
+      'How PDF shrinking works: picture downsampling, stream compression, and what never changes. Reduce file size while keeping text sharp.',
     guideMetaKeywords:
       'how to compress pdf, pdf optimization guide, reduce pdf size tutorial, flate compression pdf, image downsampling in pdf, pdf size safety guard',
     h1: 'Compress PDF Documents Online',
     subtitle:
-      'Optimize PDF document structures, deflate uncompressed streams, and reduce file sizes directly in your browser.',
+      'Shrink oversized pictures and pack the document tightly, directly in your browser.',
     metaDescription:
-      'Compress and optimize PDF file sizes directly in browser memory. Strip redundant objects and deflate streams with zero quality loss and no cloud uploads.',
+      'Make PDFs smaller in your browser. Pictures are re-saved at a sensible resolution, while text and drawings stay exactly as they are.',
     metaKeywords:
       'compress pdf, optimize pdf, reduce pdf size, shrink pdf file free, fast pdf optimizer, private pdf compression',
     howItWorksOverview:
-      'The PDF Compressor utilizes a hybrid classification pipeline running in a dedicated Web Worker (`optimizer.worker.ts`). When you upload a PDF, the engine inspects the operator stream to determine if the document is text/vector-heavy or image-heavy. For vector and text documents, it applies Flate stream deflation and strips unreferenced orphan objects losslessly. For scanned or image-heavy PDFs, it downsamples embedded raster streams with controlled JPEG compression. Crucially, a strict Size Safety Guard compares the output against the original file: if optimization does not produce a smaller file, the engine preserves your exact original file bytes and marks it as Already Optimized.',
+      'The PDF Compressor runs in a background Web Worker. It measures how large each picture is actually shown on the page, then re-saves any picture that has more detail than that size needs. Text, fonts, links and drawings are not touched. If a picture would not get clearly smaller it is left alone, and if the whole file would not shrink you get your original back.',
     steps: [
       {
         stepNumber: 1,
@@ -523,7 +523,7 @@ export const TOOL_GUIDES: Record<string, ToolGuideData> = {
       {
         stepNumber: 2,
         title: 'Smart Optimization Execution',
-        description: 'The background Web Worker classifies document streams, deflates vector streams, and optimizes image object tables.',
+        description: 'A background Web Worker finds the pictures, shrinks the oversized ones, and packs the document.',
       },
       {
         stepNumber: 3,
@@ -533,12 +533,12 @@ export const TOOL_GUIDES: Record<string, ToolGuideData> = {
     ],
     features: [
       {
-        title: 'Hybrid Classification Engine',
-        description: 'Automatically distinguishes between text/vector documents and scanned image PDFs to apply the optimal compression strategy.',
+        title: 'Measures Before It Shrinks',
+        description: 'Checks how large each picture appears on the page before deciding how much detail it needs.',
       },
       {
-        title: 'Lossless Flate Stream Deflation',
-        description: 'Applies standard Flate compression algorithms to structural text streams and cross-reference object tables.',
+        title: 'Text Stays Exactly the Same',
+        description: 'Text, fonts, links and drawings are packed more tightly without changing how they look.',
       },
       {
         title: 'Strict Size Safety Guard',
@@ -555,7 +555,7 @@ export const TOOL_GUIDES: Record<string, ToolGuideData> = {
       supportedFormats: ['Standard PDF documents (.pdf)'],
       outputFormat: 'Optimized PDF Document (.pdf)',
       limitations: [
-        'PDFs that consist entirely of pre-compressed high-density JPEG scans may yield modest reductions. If the optimized output is not smaller, LitasDark keeps your original file intact.',
+        'PDFs that are mostly text are often small already, so there may be little to save. If the result is not smaller, LitasDark keeps your original file.',
         'Extremely large scanned documents (>200MB) may take several seconds to process depending on device CPU speed.',
       ],
     },
@@ -576,7 +576,7 @@ export const TOOL_GUIDES: Record<string, ToolGuideData> = {
     faqs: [
       {
         q: 'Why do some PDFs shrink significantly while others show "ALREADY OPTIMIZED"?',
-        a: 'PDFs generated from software like Microsoft Word, PowerPoint, or CAD programs contain uncompressed structural text streams and orphan objects that compress dramatically. In contrast, PDFs that consist entirely of pre-compressed JPEG images already have minimal redundant data. When no size reduction is achieved, LitasDark preserves your original file untouched.',
+        a: 'Pictures are usually what makes a PDF large. Phone photos and high-resolution scans shrink a lot, while a PDF that is mostly text has little to remove. When nothing can be saved, you get your original file back.',
       },
       {
         q: 'Will compressing my PDF make the text blurry or lower quality?',

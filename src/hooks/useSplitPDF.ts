@@ -1,72 +1,67 @@
 import { PDFDocument } from 'pdf-lib';
+import { openPdf } from '@/lib/pdf/objects';
+import { makeZip } from '@/lib/zip';
 
 export interface SplitOptions {
   startPage: number;
   endPage: number;
+  /** range: one PDF with those pages. files: separate PDFs of `every` pages each, in a zip. */
+  mode?: 'range' | 'files';
+  every?: number;
 }
 
 export function useSplitPDF() {
   const splitPdf = async (
     file: File,
     options: SplitOptions,
-    onProgress?: (progress: number, message: string) => void // Optional progress callback
+    onProgress?: (progress: number, message: string) => void
   ): Promise<Uint8Array | null> => {
-    if (!file) {
-      console.error('No file provided for splitting.');
-      throw new Error('No file provided.');
-    }
+    if (!file) throw new Error('No file provided.');
     if (!options || options.startPage === undefined || options.endPage === undefined) {
-      console.error('Split options (startPage, endPage) not provided.');
       throw new Error('Page range not specified.');
     }
-
-    let { startPage, endPage } = options;
-
-    // Adjust to 0-based indexing for pdf-lib
-    startPage = Math.max(0, startPage - 1);
-    endPage = Math.max(0, endPage - 1);
-
-    if (startPage > endPage) {
-      console.error('Start page cannot be greater than end page.');
-      throw new Error('Start page cannot be greater than end page.');
-    }
+    const first = Math.max(1, options.startPage);
+    if (first > options.endPage) throw new Error('Start page cannot be greater than end page.');
 
     onProgress?.(0.05, 'Loading PDF...');
-    const arrayBuffer = await file.arrayBuffer();
-    const pdfDoc = await PDFDocument.load(arrayBuffer);
-    const totalPages = pdfDoc.getPageCount();
+    const pdfDoc = await openPdf(await file.arrayBuffer());
+    const total = pdfDoc.getPageCount();
+    if (first > total) throw new Error(`Start page is out of bounds. PDF has ${total} pages.`);
+    const last = Math.min(options.endPage, total);
 
-    if (startPage >= totalPages) {
-      console.error('Start page is out of bounds.');
-      throw new Error(`Start page is out of bounds. PDF has ${totalPages} pages.`);
-    }
-    // endPage can be >= totalPages, we'll cap it.
-    endPage = Math.min(endPage, totalPages - 1);
-
-    if (startPage > endPage) { // Re-check after capping endPage
-        throw new Error(`Adjusted page range is invalid. PDF has ${totalPages} pages.`);
-    }
-
-    onProgress?.(0.2, 'Creating new PDF...');
-    const newPdfDoc = await PDFDocument.create();
-    const pagesToCopyIndices = [];
-    for (let i = startPage; i <= endPage; i++) {
-      pagesToCopyIndices.push(i);
-    }
-
-    if (pagesToCopyIndices.length === 0) {
-        throw new Error('No pages selected for splitting based on the provided range.');
-    }
-
-    onProgress?.(0.3, `Copying ${pagesToCopyIndices.length} pages...`);
-    const copiedPages = await newPdfDoc.copyPages(pdfDoc, pagesToCopyIndices);
-    copiedPages.forEach(page => newPdfDoc.addPage(page));
-    onProgress?.(0.8, 'Pages copied.');
-
-    const newPdfBytes = await newPdfDoc.save();
+    onProgress?.(0.3, `Copying ${last - first + 1} pages...`);
+    const out = await PDFDocument.create();
+    const copied = await out.copyPages(pdfDoc, Array.from({ length: last - first + 1 }, (_, i) => first - 1 + i));
+    copied.forEach((page) => out.addPage(page));
+    const bytes = await out.save();
     onProgress?.(1, 'Split PDF saved.');
-    return newPdfBytes;
+    return bytes;
   };
 
-  return { splitPdf };
+  /** Cuts the whole PDF into pieces and packs them into one zip. */
+  const splitIntoFiles = async (
+    file: File,
+    every: number,
+    onProgress?: (progress: number, message: string) => void
+  ): Promise<{ zip: Uint8Array; count: number }> => {
+    const source = await openPdf(await file.arrayBuffer());
+    const total = source.getPageCount();
+    const step = Math.max(1, Math.floor(every));
+    const count = Math.ceil(total / step);
+    if (count < 2) throw new Error(`This PDF has ${total} page${total === 1 ? '' : 's'}, so there is nothing to split at ${step} per file.`);
+    const base = file.name.replace(/\.pdf$/i, '');
+    const digits = String(total).length;
+    const files: { name: string; data: Uint8Array }[] = [];
+    for (let i = 0; i < count; i++) {
+      const from = i * step, to = Math.min(total, from + step);
+      onProgress?.(i / count, `Writing file ${i + 1} of ${count}...`);
+      const part = await PDFDocument.create();
+      (await part.copyPages(source, Array.from({ length: to - from }, (_, k) => from + k))).forEach((p) => part.addPage(p));
+      const pad = (n: number) => String(n).padStart(digits, '0');
+      files.push({ name: `${base}_${pad(from + 1)}${to - from > 1 ? `-${pad(to)}` : ''}.pdf`, data: await part.save() });
+    }
+    return { zip: makeZip(files), count };
+  };
+
+  return { splitPdf, splitIntoFiles };
 }

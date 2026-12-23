@@ -19,6 +19,7 @@ import { RotateOptions } from '@/hooks/useRotatePDF';
 import { ExtractOptions } from '@/hooks/useExtractPages';
 import { ImageToPdfOptions } from '@/hooks/useImagesToPdf';
 import { CompressOptions } from '@/hooks/useCompressPDF';
+import { parsePageRange } from '@/lib/pdf/pageRange';
 import type { Tool } from '../types';
 import { ContextualReportTrigger } from './common/ContextualReportTrigger';
 
@@ -79,9 +80,7 @@ function PDFProcessor({
   const { processDocument } = useProcessPDF();
   const [isProcessing, setIsProcessing] = useState(false);
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
-  const [outputQuality, setOutputQuality] = useState<'low' | 'medium' | 'high'>('medium');
-  const [pageRange, setPageRange] = useState<string>('');
-  const [imageDimming, setImageDimming] = useState<number>(0.0);
+  const [zipCount, setZipCount] = useState(0);
   const [resultStats, setResultStats] = useState<{ originalSize?: number; processedSize?: number } | null>(null);
   const downloadUrlRef = useRef<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -127,6 +126,15 @@ function PDFProcessor({
     setResultStats(null);
   }, [toolId]);
 
+  // A finished file no longer matches once the settings change, so take the old download away.
+  const settingsKey = JSON.stringify([darkModePreviewOptions, splitPdfOptions, rotateOptions, extractOptions, imageToPdfOptions, compressOptions]);
+  useEffect(() => {
+    if (downloadUrlRef.current) URL.revokeObjectURL(downloadUrlRef.current);
+    downloadUrlRef.current = null;
+    setDownloadUrl(null);
+    setResultStats(null);
+  }, [settingsKey]);
+
   useEffect(() => {
     onSelectionChange?.(selectedFiles.map((s) => s.file));
   }, [onSelectionChange, selectedFiles]);
@@ -135,11 +143,12 @@ function PDFProcessor({
     if (isProcessing) return true;
     if (selectedFiles.length === 0) return true;
     if (isMergeTool && selectedFiles.length < 2) return true;
+    if (isDarkModeTool && darkModePreviewOptions?.pageRange?.trim() && parsePageRange(darkModePreviewOptions.pageRange).error) return true;
     if (activeTool?.name === 'Split PDF' && !splitPdfOptions) return true;
     if (activeTool?.name === 'Rotate PDF' && !rotateOptions) return true;
     if (activeTool?.name === 'Extract Pages' && !extractOptions) return true;
     return false;
-  }, [activeTool?.name, extractOptions, isMergeTool, isProcessing, rotateOptions, selectedFiles.length, splitPdfOptions]);
+  }, [activeTool?.name, darkModePreviewOptions, extractOptions, isDarkModeTool, isMergeTool, isProcessing, rotateOptions, selectedFiles.length, splitPdfOptions]);
 
   const handleProcessClick = useCallback(async () => {
     if (selectedFiles.length === 0) {
@@ -162,14 +171,7 @@ function PDFProcessor({
       const processOptions: ProcessOptions = {
         activeToolName: activeTool?.name,
         darkModeOptions:
-          isDarkModeTool
-            ? {
-                ...darkModePreviewOptions,
-                outputQuality,
-                pageRange: pageRange.trim() || undefined,
-                imageDimming,
-              }
-            : undefined,
+          isDarkModeTool ? { ...darkModePreviewOptions } : undefined,
         splitPdfOptions: activeTool?.name === 'Split PDF' ? splitPdfOptions : undefined,
         rotateOptions: activeTool?.name === 'Rotate PDF' ? rotateOptions : undefined,
         extractOptions: activeTool?.name === 'Extract Pages' ? extractOptions : undefined,
@@ -201,8 +203,9 @@ function PDFProcessor({
         return;
       }
 
-      if (result && result.processedPdf) {
-        const blob = new Blob([result.processedPdf as any], { type: 'application/pdf' });
+      if (result && (result.zip || result.processedPdf)) {
+        setZipCount(result.zip ? result.fileCount ?? 0 : 0);
+        const blob = new Blob([(result.zip ?? result.processedPdf) as any], { type: result.zip ? 'application/zip' : 'application/pdf' });
         const url = URL.createObjectURL(blob);
         setDownloadUrl(url);
         setResultStats({
@@ -233,15 +236,12 @@ function PDFProcessor({
     darkModePreviewOptions,
     downloadUrl,
     extractOptions,
-    imageDimming,
     imageToPdfOptions,
     isDarkModeTool,
     isImageTool,
     isMergeTool,
     onComplete,
     onError,
-    outputQuality,
-    pageRange,
     processDocument,
     rotateOptions,
     selectedFiles,
@@ -394,7 +394,7 @@ function PDFProcessor({
 
   const primaryActionLabel = () => {
     if (isDarkModeTool) {
-      return 'Apply Dark Mode & Generate PDF';
+      return 'Make dark PDF';
     }
     if (processActionName) {
       return processActionName;
@@ -419,6 +419,7 @@ function PDFProcessor({
     } else if (toolName === 'Merge PDFs') {
       return `${baseName}_Merged.pdf`;
     } else if (toolName === 'Split PDF') {
+      if (zipCount) return `${baseName}_Split.zip`;
       return `${baseName}_Split.pdf`;
     } else if (toolName === 'Rotate PDF') {
       return `${baseName}_Rotated.pdf`;
@@ -591,127 +592,9 @@ function PDFProcessor({
       </div>
 
       {/* 2. Tool Specific Controls */}
-      {selectedFiles.length > 0 && (controls || isDarkModeTool) && (
+      {selectedFiles.length > 0 && controls && (
         <div className="py-2 border-t border-slate-800/80 space-y-3">
           {controls}
-
-          {/* User-facing Output Quality selector, Page Range, and Image Dimming for Dark Mode */}
-          {isDarkModeTool && (
-            <div className="p-3.5 rounded-xl bg-slate-900/60 border border-slate-800 space-y-3.5">
-              {/* 1. Page Range Selection */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <label htmlFor="darkmode-page-range" className="block text-xs font-bold text-slate-200 uppercase tracking-wider">
-                    Pages to Process
-                  </label>
-                  <span className="text-[10px] text-slate-400">Leave blank for all</span>
-                </div>
-                <input
-                  id="darkmode-page-range"
-                  type="text"
-                  value={pageRange}
-                  onChange={(e) => setPageRange(e.target.value)}
-                  placeholder="e.g., 1-5, 8, 11 (Leave blank for all)"
-                  disabled={isProcessing}
-                  className="w-full px-3 py-2 text-xs bg-slate-950/80 border border-slate-800 rounded-xl text-slate-200 placeholder-slate-500 focus:outline-none focus:border-cyan-500/70 focus:ring-1 focus:ring-cyan-500/40 disabled:opacity-50 transition-colors"
-                />
-                <p className="text-[10px] text-slate-400 leading-snug">
-                  Note: Preview shows all pages. Only the downloaded PDF will be cropped to your selection.
-                </p>
-              </div>
-
-              {/* 2. Output Quality Selector */}
-              <div className="space-y-1.5 pt-2 border-t border-slate-800/60">
-                <div className="flex items-center justify-between">
-                  <label className="block text-xs font-bold text-slate-200 uppercase tracking-wider">
-                    Output Quality
-                  </label>
-                  <span className="text-[11px] text-cyan-400 font-medium">
-                    {outputQuality === 'low'
-                      ? '1.0x scale • 60% quality'
-                      : outputQuality === 'medium'
-                      ? '1.5x scale • 85% quality'
-                      : '2.0x scale • 95% quality'}
-                  </span>
-                </div>
-                <div className="grid grid-cols-3 gap-2">
-                  {[
-                    {
-                      value: 'low',
-                      label: 'Low',
-                      badge: 'Small File',
-                    },
-                    {
-                      value: 'medium',
-                      label: 'Medium',
-                      badge: 'Balanced',
-                    },
-                    {
-                      value: 'high',
-                      label: 'High',
-                      badge: 'Sharpest',
-                    },
-                  ].map((item) => {
-                    const isActive = outputQuality === item.value;
-                    return (
-                      <button
-                        key={item.value}
-                        type="button"
-                        onClick={() => setOutputQuality(item.value as 'low' | 'medium' | 'high')}
-                        disabled={isProcessing}
-                        className={`relative flex flex-col items-center justify-center py-2 px-1.5 rounded-xl border text-center transition-all cursor-pointer ${
-                          isActive
-                            ? 'border-cyan-500/80 bg-cyan-500/10 text-cyan-300 ring-2 ring-cyan-500/30 font-bold shadow-sm'
-                            : 'border-slate-800 bg-slate-950/70 text-slate-300 hover:text-white hover:border-slate-700'
-                        } disabled:opacity-50 disabled:cursor-not-allowed`}
-                        aria-pressed={isActive}
-                        aria-label={`Output Quality: ${item.label} (${item.badge})`}
-                      >
-                        <span className="text-xs">{item.label}</span>
-                        <span className="text-[10px] text-slate-400 mt-0.5 font-normal">
-                          ({item.badge})
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* 3. Image Dimming Slider */}
-              <div className="space-y-1.5 pt-2 border-t border-slate-800/60">
-                <div className="flex items-center justify-between">
-                  <label htmlFor="darkmode-image-dimming" className="block text-xs font-bold text-slate-200 uppercase tracking-wider">
-                    Image Dimming
-                  </label>
-                  <span className="text-[11px] font-semibold text-cyan-400">
-                    {Math.round(imageDimming * 100)}%
-                  </span>
-                </div>
-                <input
-                  id="darkmode-image-dimming"
-                  type="range"
-                  min="0"
-                  max="0.5"
-                  step="0.05"
-                  value={imageDimming}
-                  onChange={(e) => setImageDimming(parseFloat(e.target.value))}
-                  disabled={isProcessing}
-                  className="w-full h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-cyan-400 focus:outline-none disabled:opacity-50"
-                />
-                <div className="flex items-center justify-between text-[10px] text-slate-400">
-                  <span>0% (Untouched)</span>
-                  <span>50% (Max dimming)</span>
-                </div>
-              </div>
-
-              {/* Preview Approximation Disclaimer */}
-              <div className="pt-2 border-t border-slate-800/60">
-                <p className="text-[10px] text-slate-500 italic leading-snug">
-                  Note: Preview uses CSS filters for speed. The final downloaded PDF is generated with a higher-fidelity algorithm that may look slightly different.
-                </p>
-              </div>
-            </div>
-          )}
         </div>
       )}
 
@@ -746,7 +629,7 @@ function PDFProcessor({
           >
             <div className="flex items-center justify-center gap-2 text-cyan-400 font-bold text-sm">
               <CheckCircleIcon className="w-5 h-5 text-cyan-400" />
-              <span>PDF Ready for Download</span>
+              <span>{zipCount ? `${zipCount} PDFs ready` : 'PDF Ready for Download'}</span>
             </div>
 
             {resultStats?.originalSize && resultStats?.processedSize && (
@@ -798,10 +681,8 @@ function PDFProcessor({
                 </div>
                 {resultStats.originalSize <= resultStats.processedSize && (
                   <div className="text-[10px] text-slate-400 border-t border-slate-800/80 pt-1.5 leading-snug">
-                    {isDarkModeTool
-                      ? `File size adjusted (+${formatFileSize(resultStats.processedSize - resultStats.originalSize)}) to embed high-clarity dark theme canvas layers.`
-                      : isCompressTool
-                      ? 'This PDF is already efficiently compressed.'
+                    {isCompressTool
+                      ? 'This PDF is already as small as this setting can make it, so you get your original back.'
                       : 'Document successfully transformed and regenerated.'}
                   </div>
                 )}
@@ -818,7 +699,7 @@ function PDFProcessor({
               aria-disabled={isProcessing}
             >
               <ArrowDownTrayIcon className="w-4 h-4 stroke-[2.5]" />
-              <span>Download {isMergeTool ? 'Merged PDF' : 'Processed PDF'}</span>
+              <span>{zipCount ? 'Download zip' : `Download ${isMergeTool ? 'Merged PDF' : 'Processed PDF'}`}</span>
             </a>
 
             <button
@@ -849,10 +730,7 @@ function PDFProcessor({
               <InformationCircleIcon className="w-5 h-5" />
             </div>
             <p className="text-xs sm:text-sm font-semibold text-slate-200 leading-relaxed max-w-sm mx-auto">
-              Ready to process. Adjust your settings below, then click 'Apply Dark Mode' to generate the download.
-            </p>
-            <p className="text-[11px] text-slate-400 leading-normal">
-              Review live visual changes in the canvas preview on the right before generating your final file.
+              Ready. Check your settings, then press “{primaryActionLabel()}”.
             </p>
           </div>
         ) : (

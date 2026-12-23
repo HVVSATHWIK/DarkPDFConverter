@@ -1,4 +1,4 @@
-import { PDFDocument } from 'pdf-lib';
+import { PDFDocument, type PDFImage } from 'pdf-lib';
 
 export interface ImageToPdfOptions {
   pageSize?: 'fit' | 'a4' | 'letter';
@@ -26,61 +26,68 @@ function getSafeCanvasDimensions(rawWidth: number, rawHeight: number): { width: 
   return { width, height };
 }
 
-async function fileToEmbeddableBuffer(file: File): Promise<{ buffer: ArrayBuffer; isPng: boolean }> {
-  const isPng = file.type === 'image/png' || file.name.toLowerCase().endsWith('.png');
-  const isJpg = file.type === 'image/jpeg' || file.type === 'image/jpg' || file.name.toLowerCase().endsWith('.jpg') || file.name.toLowerCase().endsWith('.jpeg');
-
-  if (isPng || isJpg) {
-    try {
-      const buffer = await file.arrayBuffer();
-      return { buffer, isPng };
-    } catch {
-      // Fallback to canvas
+/** The "which way up" note that phones store in JPEGs. 1 means already upright. */
+export function jpegOrientation(bytes: Uint8Array): number {
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (v.byteLength < 4 || v.getUint16(0) !== 0xffd8) return 1;
+  let i = 2;
+  while (i + 10 < v.byteLength && v.getUint8(i) === 0xff && v.getUint8(i + 1) !== 0xda) {
+    const size = v.getUint16(i + 2);
+    if (v.getUint8(i + 1) === 0xe1 && v.getUint32(i + 4) === 0x45786966) {
+      const t = i + 10;
+      if (t + 8 > v.byteLength) return 1;
+      const le = v.getUint16(t) === 0x4949;
+      const dir = t + v.getUint32(t + 4, le);
+      if (dir + 2 > v.byteLength) return 1;
+      const count = v.getUint16(dir, le);
+      for (let k = 0; k < count && dir + 12 * k + 12 <= v.byteLength; k++) {
+        if (v.getUint16(dir + 2 + k * 12, le) === 0x0112) return v.getUint16(dir + 10 + k * 12, le);
+      }
+      return 1;
     }
+    i += 2 + size;
   }
+  return 1;
+}
 
-  // Convert WEBP or other browser-supported image formats to PNG ArrayBuffer via canvas
-  return new Promise((resolve, reject) => {
+/** Redraws a picture the right way up, the way the browser shows it. */
+async function redraw(file: File, asJpeg: boolean): Promise<Uint8Array> {
+  const url = URL.createObjectURL(file);
+  try {
     const img = new Image();
-    const objectUrl = URL.createObjectURL(file);
+    await new Promise<void>((ok, no) => {
+      img.onload = () => ok();
+      img.onerror = () => no(new Error(`${file.name} could not be opened. Try saving it as a JPG or PNG first.`));
+      img.src = url;
+    });
+    if (!img.naturalWidth || !img.naturalHeight) throw new Error(`${file.name} is an empty image.`);
+    const { width, height } = getSafeCanvasDimensions(img.naturalWidth, img.naturalHeight);
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('This browser could not prepare the image.');
+    ctx.drawImage(img, 0, 0, width, height);
+    const blob = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, asJpeg ? 'image/jpeg' : 'image/png', 0.92));
+    if (!blob) throw new Error(`${file.name} could not be converted.`);
+    return new Uint8Array(await blob.arrayBuffer());
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
 
-    img.onload = () => {
-      URL.revokeObjectURL(objectUrl);
-      const rawWidth = img.naturalWidth || img.width;
-      const rawHeight = img.naturalHeight || img.height;
-      if (!rawWidth || !rawHeight) {
-        reject(new Error(`Invalid image dimensions (0x0) for ${file.name}`));
-        return;
-      }
-
-      const { width, height } = getSafeCanvasDimensions(rawWidth, rawHeight);
-      const canvas = document.createElement('canvas');
-      canvas.width = width;
-      canvas.height = height;
-
-      const ctx = canvas.getContext('2d');
-      if (!ctx) {
-        reject(new Error('Canvas context not available'));
-        return;
-      }
-      ctx.drawImage(img, 0, 0, width, height);
-      canvas.toBlob(async (blob) => {
-        if (!blob) {
-          reject(new Error(`Failed to process image ${file.name}`));
-          return;
-        }
-        const buffer = await blob.arrayBuffer();
-        resolve({ buffer, isPng: true });
-      }, 'image/png');
-    };
-
-    img.onerror = () => {
-      URL.revokeObjectURL(objectUrl);
-      reject(new Error(`Failed to load image format for ${file.name}`));
-    };
-
-    img.src = objectUrl;
-  });
+async function embedImage(doc: PDFDocument, file: File): Promise<PDFImage> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  // Go by what the file really is; names and types are often wrong.
+  const isJpg = bytes[0] === 0xff && bytes[1] === 0xd8;
+  const isPng = bytes[0] === 0x89 && bytes[1] === 0x50;
+  try {
+    if (isJpg && jpegOrientation(bytes) === 1) return await doc.embedJpg(bytes);
+    if (isPng) return await doc.embedPng(bytes);
+  } catch {
+    // Unusual encoding: fall through and let the browser redraw it.
+  }
+  return isJpg ? doc.embedJpg(await redraw(file, true)) : doc.embedPng(await redraw(file, false));
 }
 
 export function useImagesToPdf() {
@@ -104,44 +111,7 @@ export function useImagesToPdf() {
         `Compiling image ${i + 1} of ${files.length} (${file.name})...`
       );
 
-      const { buffer, isPng } = await fileToEmbeddableBuffer(file);
-      
-      let embeddedImage;
-      try {
-        if (isPng) {
-          embeddedImage = await pdfDoc.embedPng(buffer);
-        } else {
-          embeddedImage = await pdfDoc.embedJpg(buffer);
-        }
-      } catch {
-        // If JPG parsing failed due to color profiles/progressive encoding, fallback to PNG canvas
-        const img = new Image();
-        const objectUrl = URL.createObjectURL(file);
-        const pngBuffer = await new Promise<ArrayBuffer>((resolve, reject) => {
-          img.onload = () => {
-            URL.revokeObjectURL(objectUrl);
-            const rawWidth = img.naturalWidth || img.width;
-            const rawHeight = img.naturalHeight || img.height;
-            const { width, height } = getSafeCanvasDimensions(rawWidth, rawHeight);
-            const canvas = document.createElement('canvas');
-            canvas.width = width;
-            canvas.height = height;
-            const ctx = canvas.getContext('2d');
-            if (!ctx) return reject(new Error('Canvas 2D error'));
-            ctx.drawImage(img, 0, 0, width, height);
-            canvas.toBlob(async (b) => {
-              if (b) resolve(await b.arrayBuffer());
-              else reject(new Error('toBlob error'));
-            }, 'image/png');
-          };
-          img.onerror = () => {
-            URL.revokeObjectURL(objectUrl);
-            reject(new Error(`Unable to decode ${file.name}`));
-          };
-          img.src = objectUrl;
-        });
-        embeddedImage = await pdfDoc.embedPng(pngBuffer);
-      }
+      const embeddedImage = await embedImage(pdfDoc, file);
 
       const imgWidth = embeddedImage.width;
       const imgHeight = embeddedImage.height;

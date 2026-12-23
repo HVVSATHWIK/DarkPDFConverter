@@ -64,7 +64,7 @@ describe('useSplitPDF', () => {
 
     await splitPdf(mockFile, options, mockOnProgress);
 
-    expect(PDFDocument.load).toHaveBeenCalledWith(await mockFile.arrayBuffer());
+    expect(PDFDocument.load).toHaveBeenCalledWith(await mockFile.arrayBuffer(), expect.anything());
     expect(PDFDocument.create).toHaveBeenCalledTimes(1);
 
     const newPdfInstance = await (PDFDocument.create as Mock).mock.results[0].value;
