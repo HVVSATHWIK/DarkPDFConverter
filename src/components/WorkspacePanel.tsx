@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { ArrowUturnLeftIcon, ShieldCheckIcon } from '@heroicons/react/24/outline';
 import { Tool } from '../types';
 import PDFProcessorWithErrorBoundary from './PDFProcessor';
 import DarkModeControls from './tools/DarkModeControls';
-import { DarkModeOptions } from '@/hooks/useDarkMode';
+import type { DarkModeOptions } from '@/hooks/useDarkMode';
+import { useDarkPreview } from '@/hooks/useDarkPreview';
+import { usePageCount } from '@/hooks/usePageCount';
 import SplitPDFControls from './tools/SplitPDFControls';
 import { SplitOptions } from '@/hooks/useSplitPDF';
 import RotatePDFControls from './tools/RotatePDFControls';
@@ -56,14 +58,26 @@ export default function WorkspacePanel({ activeTool }: ToolPageProps) {
   });
   const [compressSettings, setCompressSettings] = useState<CompressOptions>({
     level: 'recommended',
-    jpegQuality: 0.60,
+    jpegQuality: 0.75,
     maxDpi: 150,
   });
 
+  const file = selectedFilesForPreview[0];
+  const totalPages = usePageCount(['Dark Mode PDF', 'Dark Mode', 'Split PDF', 'Extract Pages'].includes(activeTool.name) ? file : undefined);
+
+  // Whatever was made before no longer matches once a setting or a file changes.
+  const changeSplit = useCallback((v: SplitOptions | null) => { setProcessedData(null); setSplitPdfSettings(v); }, []);
+  const changeExtract = useCallback((v: ExtractOptions | null) => { setProcessedData(null); setExtractSettings(v); }, []);
+  const changeDark = useCallback((v: DarkModeOptions) => { setProcessedData(null); setDarkModeSettings(v); }, []);
+  const changeRotate = useCallback((v: RotateOptions) => { setProcessedData(null); setRotateSettings(v); }, []);
+  const changeImages = useCallback((v: ImageToPdfOptions) => { setProcessedData(null); setImageToPdfSettings(v); }, []);
+  const changeCompress = useCallback((v: CompressOptions) => { setProcessedData(null); setCompressSettings(v); }, []);
+  const changeFiles = useCallback((v: File[]) => { setProcessedData(null); setSelectedFilesForPreview(v); }, []);
   const slug = location.pathname.replace(/^\//, '');
   const guide = getToolGuideBySlug(slug) || getToolGuideById(activeTool.id);
   const toolPath = activeTool.path || (guide ? `/${guide.slug}` : `/${slug}`);
   const isDarkModeTool = activeTool.name === 'Dark Mode PDF' || activeTool.name === 'Dark Mode';
+  const dark = useDarkPreview(isDarkModeTool ? file : undefined, darkModeSettings);
 
   useEffect(() => {
     // Ensure route starts at scroll position 0, 0
@@ -131,12 +145,13 @@ export default function WorkspacePanel({ activeTool }: ToolPageProps) {
             allowMultipleFiles={false}
             onComplete={handleComplete}
             onError={handleError}
-            onSelectionChange={setSelectedFilesForPreview}
+            onSelectionChange={changeFiles}
             processActionName="Apply Dark Mode"
             darkModePreviewOptions={darkModeSettings}
             controls={
               <DarkModeControls
-                onSettingsChange={setDarkModeSettings}
+                onSettingsChange={changeDark}
+                totalPages={totalPages}
                 currentOptions={darkModeSettings}
                 embedded
               />
@@ -147,25 +162,26 @@ export default function WorkspacePanel({ activeTool }: ToolPageProps) {
 
       case 'Split PDF':
         return (
-          <>
-            <PDFProcessorWithErrorBoundary
+          <PDFProcessorWithErrorBoundary
               toolId={activeTool.id}
               activeTool={activeTool}
               allowMultipleFiles={false}
               onComplete={handleComplete}
               onError={handleError}
-              onSelectionChange={setSelectedFilesForPreview}
+              onSelectionChange={changeFiles}
               processActionName="Split PDF"
               splitPdfOptions={splitPdfSettings || undefined}
               autoProcess
               autoProcessDeps={[splitPdfSettings?.startPage, splitPdfSettings?.endPage]}
               autoProcessDebounceMs={600}
-            />
-            <SplitPDFControls
-              onSettingsChange={setSplitPdfSettings}
+              controls={
+                <SplitPDFControls
+              onSettingsChange={changeSplit}
+              totalPages={totalPages}
               currentOptions={splitPdfSettings}
             />
-          </>
+              }
+            />
         );
 
       case 'Merge PDFs':
@@ -176,72 +192,73 @@ export default function WorkspacePanel({ activeTool }: ToolPageProps) {
             allowMultipleFiles={true}
             onComplete={handleComplete}
             onError={handleError}
-            onSelectionChange={setSelectedFilesForPreview}
+            onSelectionChange={changeFiles}
             processActionName="Merge PDFs"
           />
         );
 
       case 'Rotate PDF':
         return (
-          <>
-            <PDFProcessorWithErrorBoundary
+          <PDFProcessorWithErrorBoundary
               toolId={activeTool.id}
               activeTool={activeTool}
               allowMultipleFiles={false}
               onComplete={handleComplete}
               onError={handleError}
-              onSelectionChange={setSelectedFilesForPreview}
+              onSelectionChange={changeFiles}
               processActionName="Rotate PDF"
               rotateOptions={rotateSettings || undefined}
-            />
-            <RotatePDFControls
-              onSettingsChange={setRotateSettings}
+              controls={
+                <RotatePDFControls
+              onSettingsChange={changeRotate}
               currentOptions={rotateSettings}
             />
-          </>
+              }
+            />
         );
 
       case 'Extract Pages':
         return (
-          <>
-            <PDFProcessorWithErrorBoundary
+          <PDFProcessorWithErrorBoundary
               toolId={activeTool.id}
               activeTool={activeTool}
               allowMultipleFiles={false}
               onComplete={handleComplete}
               onError={handleError}
-              onSelectionChange={setSelectedFilesForPreview}
+              onSelectionChange={changeFiles}
               processActionName="Extract Pages"
               extractOptions={extractSettings || undefined}
               autoProcess
               autoProcessDeps={[extractSettings?.pageNumbers]}
               autoProcessDebounceMs={600}
-            />
-            <ExtractPagesControls
-              onSettingsChange={setExtractSettings}
+              controls={
+                <ExtractPagesControls
+              onSettingsChange={changeExtract}
+              totalPages={totalPages}
               currentOptions={extractSettings}
             />
-          </>
+              }
+            />
         );
 
       case 'Optimize PDF':
         return (
-          <>
-            <PDFProcessorWithErrorBoundary
+          <PDFProcessorWithErrorBoundary
               toolId={activeTool.id}
               activeTool={activeTool}
               allowMultipleFiles={false}
               onComplete={handleComplete}
               onError={handleError}
-              onSelectionChange={setSelectedFilesForPreview}
+              onSelectionChange={changeFiles}
               processActionName="Optimize PDF"
               compressOptions={compressSettings}
-            />
-            <OptimizePDFControls
-              onSettingsChange={setCompressSettings}
+              controls={
+                <OptimizePDFControls
+              onSettingsChange={changeCompress}
               currentOptions={compressSettings}
             />
-          </>
+              }
+            />
         );
 
       case 'Cleanse Metadata':
@@ -252,29 +269,29 @@ export default function WorkspacePanel({ activeTool }: ToolPageProps) {
             allowMultipleFiles={false}
             onComplete={handleComplete}
             onError={handleError}
-            onSelectionChange={setSelectedFilesForPreview}
+            onSelectionChange={changeFiles}
             processActionName="Cleanse Metadata"
           />
         );
 
       case 'Images to PDF':
         return (
-          <>
-            <PDFProcessorWithErrorBoundary
+          <PDFProcessorWithErrorBoundary
               toolId={activeTool.id}
               activeTool={activeTool}
               allowMultipleFiles={true}
               onComplete={handleComplete}
               onError={handleError}
-              onSelectionChange={setSelectedFilesForPreview}
+              onSelectionChange={changeFiles}
               processActionName="Convert to PDF"
               imageToPdfOptions={imageToPdfSettings}
-            />
-            <ImagesToPDFControls
+              controls={
+                <ImagesToPDFControls
               currentOptions={imageToPdfSettings}
-              onSettingsChange={setImageToPdfSettings}
+              onSettingsChange={changeImages}
             />
-          </>
+              }
+            />
         );
 
       default:
@@ -433,12 +450,14 @@ export default function WorkspacePanel({ activeTool }: ToolPageProps) {
                       <PDFPreview file={processedData.processedPdf || processedData} />
                     )}
                   {previewTab === 'input' && selectedFilesForPreview[0] && (
-                    <PDFPreview
-                      file={selectedFilesForPreview[0]}
-                      isDarkMode={isDarkModeTool}
-                      theme={darkModeSettings.theme}
-                      mode={darkModeSettings.mode}
-                    />
+                    <PDFPreview file={selectedFilesForPreview[0]} />
+                  )}
+
+                  {previewTab === 'output' && processedData.zip && (
+                    <div className="flex h-full flex-col items-center justify-center gap-2 p-8 text-center">
+                      <p className="text-lg font-semibold text-white">{processedData.fileCount} PDFs in one zip file</p>
+                      <p className="text-sm text-slate-400">Press “Download zip”, then open it to find each PDF.</p>
+                    </div>
                   )}
 
                   {/* Error Overlay */}
@@ -459,15 +478,15 @@ export default function WorkspacePanel({ activeTool }: ToolPageProps) {
                 </div>
               ) : selectedFilesForPreview.length > 0 ? (
                 <div className="w-full h-full max-w-5xl flex flex-col min-h-0 relative shadow-xl shadow-black/50 rounded-2xl overflow-hidden border border-slate-800 bg-slate-950/90 backdrop-blur-sm">
-                  <div className="absolute top-3 left-3 z-30 bg-black/75 backdrop-blur-md px-2.5 py-1 rounded-md text-[10px] font-mono text-cyan-300 border border-slate-800">
-                    LOADED INPUT PREVIEW
+                  <div className="absolute top-14 left-3 z-30 bg-black/75 backdrop-blur-md px-2.5 py-1 rounded-md text-[10px] font-mono text-cyan-300 border border-slate-800">
+                    {isDarkModeTool ? (dark.pdf ? 'LIVE RESULT' : 'WORKING...') : 'YOUR FILE'}
                   </div>
-                  <PDFPreview
-                    file={selectedFilesForPreview[0]}
-                    isDarkMode={isDarkModeTool}
-                    theme={darkModeSettings.theme}
-                    mode={darkModeSettings.mode}
-                  />
+                  <PDFPreview file={(isDarkModeTool && dark.pdf) || selectedFilesForPreview[0]} />
+                  {isDarkModeTool && dark.error && (
+                    <p role="alert" className="absolute inset-x-3 bottom-3 z-30 rounded-lg border border-rose-500/40 bg-rose-950/90 p-3 text-sm text-rose-100">
+                      {dark.error}
+                    </p>
+                  )}
                 </div>
               ) : (
                 <div className="text-center space-y-3 opacity-40 select-none py-12">
